@@ -97,8 +97,6 @@ const fail = (reason) => {
   throw new Error(`반복 거래 파일을 읽을 수 없습니다: ${reason}`);
 };
 
-export const emptyRules = () => [];
-
 // 엄격한 검증. 하나라도 이상하면 에러를 던져 불러오기 실패로 이어지게 한다(덮어쓰기 차단). 규칙 배열 반환
 export const parseRecurring = (raw) => {
   if (!isPlainObject(raw)) fail('형식이 올바르지 않습니다');

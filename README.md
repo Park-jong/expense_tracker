@@ -57,6 +57,12 @@ Google Drive에 `가계부.csv` 파일로 데이터를 저장하기 때문에 �
 2. 처음 로그인하면 Drive 파일 접근 권한 동의 화면이 나타납니다. (`drive.file` 범위 : 이 앱이 만든 파일만 접근)
 3. 로그인 후에는 Drive의 `가계부.csv`를 불러오며, 거래를 추가/수정/삭제하면 약 0.8초 뒤 자동으로 저장됩니다.
 4. 저장 상태는 헤더에 `저장 중...` / `✓ 저장됨` / `⚠ 저장 실패`로 표시됩니다.
+5. 로그인 토큰(약 1시간)이 만료되면 헤더에 `⚠ 로그인 만료`와 **다시 연결** 버튼이 나타나고, 다시 연결하면 그동안의 변경을 Drive에 저장합니다. Drive 쓰기는 한 번에 하나씩 차례로 실행하며 요청마다 30초 제한을 둡니다.
+
+**알려진 한계**
+- 만료 중의 변경은 이 기기에 백업하지 않습니다(계정 데이터가 기기에 남지 않도록). 다시 연결하기 전에 탭을 닫거나 새로고침하면 만료 이후 변경은 사라집니다.
+- 다시 연결할 때는 **같은 Google 계정**을 고르세요. 다른 계정을 고르면 화면의 거래·예산·반복 규칙이 그 계정의 Drive 파일을 덮어쓸 수 있습니다.
+- 업로드 중 30초 제한에 걸리면 서버에 파일이 이미 만들어졌을 수 있어, 드물게 같은 이름 파일이 생길 수 있습니다.
 
 로그인 상태는 브라우저 탭(sessionStorage) 동안 유지되며, **로그아웃**을 누르면 토큰이 해제됩니다.
 
@@ -97,11 +103,13 @@ src/
 ├── BudgetPanel.js            # 통계 탭 월 예산 패널 (meter, 예산 설정 폼, 동기화 상태)
 ├── BudgetAlerts.js           # 목록 탭 예산 주의/초과 알림
 ├── budget.js                 # 예산 검증·병합·사용 현황 계산
-├── useBudgets.js             # 예산 상태 훅 (게스트 저장, Drive 동기화)
+├── useDriveDoc.js            # 예산·반복 규칙 공통 훅 (불러오기, 게스트 병합, 직렬화 저장, 재시도·덮어쓰기 복구)
+├── useBudgets.js             # 예산 상태 훅 (useDriveDoc 래퍼)
+├── guestStore.js             # 게스트 localStorage 읽기·저장·삭제 공통 함수
 ├── guestBudgetStorage.js     # 비로그인 예산 localStorage 저장
 ├── RecurringPanel.js         # 목록 탭 반복 거래 접이식 패널 (규칙 목록, 추가·수정·삭제, 동기화 상태)
 ├── recurring.js              # 반복 규칙 검증·병합, 발생일 계산, 거래 생성·중복 방지 (순수 로직)
-├── useRecurring.js           # 반복 규칙 상태 훅 (게스트 저장, Drive 동기화)
+├── useRecurring.js           # 반복 규칙 상태 훅 (useDriveDoc 래퍼, 자동 생성 가능 여부·생성 기록 반영)
 ├── guestRecurringStorage.js  # 비로그인 반복 규칙 localStorage 저장
 ├── categories.js             # 수입/지출 카테고리 목록
 ├── stats.js                  # 통계 집계 함수 (카테고리별, 월별 추이, Y축 눈금)
@@ -132,6 +140,7 @@ src/
 ├── useRecurring.test.js      # useRecurring 훅 테스트
 ├── RecurringPanel.test.js    # 반복 거래 패널 테스트
 ├── googleDriveRecurring.test.js # Drive 반복 거래 규칙 파일 읽기/쓰기 테스트
+├── googleDriveTransactions.test.js # Drive 거래 저장 직렬화·파일 id 캐시·토큰 만료·타임아웃 테스트
 ├── App.test.js               # 앱 스모크 테스트
 └── App.integration.test.js   # 비로그인 저장/Drive 병합 통합 테스트
 ```
