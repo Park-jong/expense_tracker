@@ -234,16 +234,15 @@ button:disabled { cursor: not-allowed; }
   gap: 10px;
 }
 
-/* 제목 앞의 작은 인주 도장: 이 앱의 유일한 장식 */
-.header h1::before {
-  content: '';
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
-  background: var(--expense-text);
-  transform: rotate(-6deg);
+/* 제목 앞 로고: 테마 색을 따르도록 인라인 SVG 에 변수로 칠한다 */
+.brand-mark {
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
 }
+
+.brand-w { fill: var(--accent-text); }
+.brand-rules { fill: var(--expense-text); }
 
 .header-right {
   display: flex;

@@ -227,7 +227,14 @@ export default function App() {
   return (
     <div className="app">
       <header className="header">
-        <h1>가계부</h1>
+        <h1>
+          {/* 원화 기호의 두 줄을 장부 합계선으로 내린 마크 (docs/logo, 작은 크기판) */}
+          <svg className="brand-mark" viewBox="26 26 204 204" aria-hidden="true" focusable="false">
+            <path className="brand-w" d="M43.39,26L82.73,26L98.48,84.78L106.06,71.65L149.94,71.65L157.52,84.78L173.27,26L212.61,26L183.67,134L142.06,134L128,109.65L113.94,134L72.33,134Z" />
+            <path className="brand-rules" d="M36,156H220V182H36Z M36,204H220V230H36Z" />
+          </svg>
+          가계부
+        </h1>
         <div className="header-right">
           {tab === 'list' && (
             <input
