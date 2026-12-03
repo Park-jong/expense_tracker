@@ -13,6 +13,8 @@ const STORAGE_KEY = 'gd_token';
 let tokenClient = null;
 let accessToken = null;
 let tokenExpiresAt = 0;
+let fileIds = {}; // 이 세션에서 만든 파일 이름별 id (저장이 겹쳐도 같은 파일에 쓰기 위함)
+let writeChain = Promise.resolve(); // 모든 쓰기를 차례로 실행하는 체인
 
 // Google Identity Services 스크립트 동적 로드
 function loadGIS() {
@@ -69,6 +71,7 @@ export function signOut() {
   }
   accessToken = null;
   tokenExpiresAt = 0;
+  fileIds = {}; // 다른 계정의 파일 id 가 섞이지 않게
   sessionStorage.removeItem(STORAGE_KEY);
 }
 
@@ -76,18 +79,25 @@ export function isSignedIn() {
   return !!accessToken && Date.now() < tokenExpiresAt;
 }
 
-// 토큰 만료 시 재발급
-async function ensureToken() {
-  if (!isSignedIn()) {
-    await signIn();
+// 토큰이 없거나 만료됨. 팝업은 사용자 클릭에서만 열 수 있어 여기서는 signIn 하지 않는다
+export class TokenExpiredError extends Error {
+  constructor(message = '로그인이 만료되었습니다') {
+    super(message);
+    this.name = 'TokenExpiredError';
   }
+}
+
+function ensureToken() {
+  if (!isSignedIn()) throw new TokenExpiredError();
 }
 
 // ── Drive API 호출 ──────────────────────────────────────────
 
 async function driveRequest(url, options = {}) {
+  // 한계: 업로드 중 타임아웃이면 서버에는 파일이 이미 생겼을 수 있다. AbortSignal.timeout 은 jsdom 등 일부 환경에 없어 ?. 로 호출
   const res = await fetch(url, {
     ...options,
+    signal: AbortSignal.timeout?.(30000),
     headers: {
       Authorization: `Bearer ${accessToken}`,
       ...options.headers,
@@ -99,6 +109,7 @@ async function driveRequest(url, options = {}) {
 
 // 기존 파일 ID 검색
 async function findFileId(name = FILE_NAME) {
+  if (fileIds[name]) return fileIds[name];
   const q = encodeURIComponent(`name='${name}' and trashed=false`);
   const res = await driveRequest(
     `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`
@@ -120,127 +131,79 @@ export async function loadTransactions() {
   return parseCSV(text);
 }
 
-// Drive에 거래 데이터 저장 (없으면 생성, 있으면 덮어쓰기)
-export async function saveTransactions(transactions) {
-  await ensureToken();
-  const csvContent = toCSV(transactions);
-  const fileId = await findFileId();
+// 이름별 파일 저장 (없으면 생성, 있으면 덮어쓰기). 쓰기는 호출 순서대로 하나씩 실행하고, 앞 저장이 실패해도 다음은 실행한다
+function saveFile(name, mimeType, content) {
+  const run = async () => {
+    ensureToken();
+    const fileId = await findFileId(name);
 
-  const metadata = { name: FILE_NAME, mimeType: 'text/csv' };
-  const blob = new Blob([csvContent], { type: 'text/csv' });
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify({ name, mimeType })], { type: 'application/json' }));
+    form.append('file', new Blob([content], { type: mimeType }));
 
-  const form = new FormData();
-  form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-  form.append('file', blob);
-
-  if (fileId) {
-    // 기존 파일 업데이트
-    await driveRequest(
-      `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`,
-      { method: 'PATCH', body: form }
-    );
-  } else {
-    // 새 파일 생성
-    await driveRequest(
-      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
-      { method: 'POST', body: form }
-    );
-  }
+    if (fileId) {
+      await driveRequest(
+        `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`,
+        { method: 'PATCH', body: form }
+      );
+    } else {
+      const res = await driveRequest(
+        'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
+        { method: 'POST', body: form }
+      );
+      const created = await res.json();
+      if (created?.id) fileIds[name] = created.id;
+    }
+  };
+  const result = writeChain.then(run);
+  writeChain = result.catch(() => { });
+  return result;
 }
 
-// Drive에서 예산 불러오기. 파일이 없으면 null, 손상된 파일이면 에러를 그대로 던진다
-export async function loadBudgets() {
-  await ensureToken();
-  const fileId = await findFileId(BUDGET_FILE_NAME);
+// JSON 파일 불러오기. 파일이 없으면 null, 본문 손상만 ErrorClass 로 변환하고 다운로드 오류는 그대로 전파
+async function loadJsonFile(name, parse, ErrorClass, label) {
+  ensureToken();
+  const fileId = await findFileId(name);
   if (!fileId) return null;
 
   const res = await driveRequest(
     `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`
   );
-  const text = await res.text(); // 다운로드 단계 오류는 변환하지 않고 그대로 전파
-  // 본문 파싱·검증 실패만 BudgetFileCorruptError 로 변환
+  const text = await res.text();
   let raw;
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new BudgetFileCorruptError('예산 파일을 읽을 수 없습니다: JSON 형식이 아닙니다');
+    throw new ErrorClass(`${label}을 읽을 수 없습니다: JSON 형식이 아닙니다`);
   }
   try {
-    return parseBudgets(raw);
+    return parse(raw);
   } catch (e) {
-    throw new BudgetFileCorruptError(e?.message || undefined);
+    throw new ErrorClass(e?.message || undefined);
   }
 }
 
-// Drive에 예산 저장 (없으면 생성, 있으면 덮어쓰기)
-export async function saveBudgets(budgets) {
-  await ensureToken();
-  const fileId = await findFileId(BUDGET_FILE_NAME);
+// Drive에 거래 데이터 저장
+export function saveTransactions(transactions) {
+  return saveFile(FILE_NAME, 'text/csv', toCSV(transactions));
+}
 
-  const metadata = { name: BUDGET_FILE_NAME, mimeType: 'application/json' };
-  const blob = new Blob([JSON.stringify(budgets)], { type: 'application/json' });
+// Drive에서 예산 불러오기. 파일이 없으면 null, 손상된 파일이면 BudgetFileCorruptError
+export function loadBudgets() {
+  return loadJsonFile(BUDGET_FILE_NAME, parseBudgets, BudgetFileCorruptError, '예산 파일');
+}
 
-  const form = new FormData();
-  form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-  form.append('file', blob);
-
-  if (fileId) {
-    await driveRequest(
-      `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`,
-      { method: 'PATCH', body: form }
-    );
-  } else {
-    await driveRequest(
-      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
-      { method: 'POST', body: form }
-    );
-  }
+// Drive에 예산 저장
+export function saveBudgets(budgets) {
+  return saveFile(BUDGET_FILE_NAME, 'application/json', JSON.stringify(budgets));
 }
 
 // Drive에서 반복 거래 규칙 불러오기. 파일이 없으면 null, 손상된 파일이면 RecurringFileCorruptError
-export async function loadRecurring() {
-  await ensureToken();
-  const fileId = await findFileId(RECURRING_FILE_NAME);
-  if (!fileId) return null;
-
-  const res = await driveRequest(
-    `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`
-  );
-  const text = await res.text(); // 다운로드 단계 오류는 변환하지 않고 그대로 전파
-  let raw;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    throw new RecurringFileCorruptError('반복 거래 파일을 읽을 수 없습니다: JSON 형식이 아닙니다');
-  }
-  try {
-    return parseRecurring(raw);
-  } catch (e) {
-    throw new RecurringFileCorruptError(e?.message || undefined);
-  }
+export function loadRecurring() {
+  return loadJsonFile(RECURRING_FILE_NAME, parseRecurring, RecurringFileCorruptError, '반복 거래 파일');
 }
 
-// Drive에 반복 거래 규칙 저장 (없으면 생성, 있으면 덮어쓰기). 거래 CSV 와는 별도 파일
-export async function saveRecurring(rules) {
-  await ensureToken();
-  const fileId = await findFileId(RECURRING_FILE_NAME);
-
-  const metadata = { name: RECURRING_FILE_NAME, mimeType: 'application/json' };
-  const blob = new Blob([JSON.stringify(toRecurringFile(rules))], { type: 'application/json' });
-
-  const form = new FormData();
-  form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-  form.append('file', blob);
-
-  if (fileId) {
-    await driveRequest(
-      `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`,
-      { method: 'PATCH', body: form }
-    );
-  } else {
-    await driveRequest(
-      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
-      { method: 'POST', body: form }
-    );
-  }
+// Drive에 반복 거래 규칙 저장. 거래 CSV 와는 별도 파일
+export function saveRecurring(rules) {
+  return saveFile(RECURRING_FILE_NAME, 'application/json', JSON.stringify(toRecurringFile(rules)));
 }

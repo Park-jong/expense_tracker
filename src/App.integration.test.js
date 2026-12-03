@@ -816,3 +816,85 @@ describe('반복 거래 자동 생성', () => {
     });
   });
 });
+
+test('(만료) 로그인 만료 후 거래를 추가하면 만료 표시가 나오고(게스트 저장소에는 백업하지 않음), 다시 연결하면 최신 거래를 저장한다', async () => {
+  startSignedIn();
+  drive.loadTransactions.mockResolvedValue([tx(1, 'Drive항목')]);
+  drive.saveTransactions.mockResolvedValue();
+  drive.signIn.mockImplementation(async () => {
+    signedIn = true;
+  });
+
+  render(<App />);
+  expect(await screen.findByText('Drive항목')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText('✓ 저장됨')).toBeInTheDocument(), WAIT);
+  drive.saveTransactions.mockClear();
+
+  signedIn = false; // 토큰 만료
+  addTransaction('만료후추가', 3000);
+
+  expect(await screen.findByText('⚠ 로그인 만료', {}, WAIT)).toBeInTheDocument();
+  expect(localStorage.getItem(GUEST_KEY) ?? '').not.toMatch(/Drive항목|만료후추가/); // 계정 거래를 게스트 저장소에 복사하지 않음
+  expect(drive.saveTransactions).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: '다시 연결' }));
+  await waitFor(() => expect(drive.saveTransactions).toHaveBeenCalled(), WAIT);
+  expect(drive.signIn).toHaveBeenCalled();
+  const saved = drive.saveTransactions.mock.calls.at(-1)[0];
+  expect(saved.some((t) => t.description === '만료후추가')).toBe(true);
+  expect(screen.queryByText('⚠ 로그인 만료')).not.toBeInTheDocument();
+});
+
+test('(id) 자동 생성 거래처럼 미래 id 가 있어도 새 거래 id 는 기존 최대 id 보다 크다', async () => {
+  const future = Date.now() + 100000;
+  localStorage.setItem(GUEST_KEY, JSON.stringify([tx(future, '미래id')]));
+  render(<App />);
+  await screen.findByText('미래id');
+
+  addTransaction('새거래', 700);
+  await screen.findByText('새거래');
+  await waitFor(() => expect(readGuest()).toHaveLength(2));
+  expect(readGuest().find((t) => t.description === '새거래').id).toBeGreaterThan(future);
+});
+
+test('(만료2) 만료 중에는 계정 거래가 게스트 저장소에 없고, 로그아웃해도 게스트 화면에 보이지 않는다', async () => {
+  startSignedIn();
+  drive.loadTransactions.mockResolvedValue([tx(1, 'Drive항목')]);
+  drive.saveTransactions.mockResolvedValue();
+
+  render(<App />);
+  await screen.findByText('Drive항목');
+  await waitFor(() => expect(screen.getByText('✓ 저장됨')).toBeInTheDocument(), WAIT);
+
+  signedIn = false;
+  addTransaction('만료후추가', 3000);
+  await screen.findByText('⚠ 로그인 만료', {}, WAIT);
+  expect(localStorage.getItem(GUEST_KEY) ?? '').not.toMatch(/Drive항목|만료후추가/);
+
+  fireEvent.click(screen.getByText('로그아웃'));
+  expect(await screen.findByText('이 기기에만 저장됨')).toBeInTheDocument();
+  expect(screen.queryByText('Drive항목')).not.toBeInTheDocument();
+  expect(screen.queryByText('만료후추가')).not.toBeInTheDocument();
+});
+
+test('(재시도) 불러오기 실패 + 토큰 만료 상태의 다시 시도는 signIn 을 loadTransactions 보다 먼저 호출한다', async () => {
+  startSignedIn();
+  const order = [];
+  drive.loadTransactions.mockImplementationOnce(async () => {
+    order.push('load1');
+    signedIn = false;
+    throw new Error('load fail');
+  });
+  drive.loadTransactions.mockImplementation(async () => {
+    order.push('load');
+    return [];
+  });
+  drive.signIn.mockImplementation(async () => {
+    order.push('signIn');
+    signedIn = true;
+  });
+
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: '다시 시도' }, WAIT));
+  await waitFor(() => expect(order).toEqual(['load1', 'signIn', 'load']), WAIT);
+});

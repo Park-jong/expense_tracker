@@ -22,6 +22,8 @@ export default function App() {
   const [authState, setAuthState] = useState('idle'); // 'idle' | 'loading' | 'signed-in' | 'error'
   const [syncState, setSyncState] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
   const [loadFailed, setLoadFailed] = useState(false); // Drive 불러오기 실패 여부
+  const [expired, setExpired] = useState(false); // 불러오기 뒤 토큰이 만료돼 저장할 수 없는 상태
+  const [resaveTick, setResaveTick] = useState(0); // 다시 연결 후 자동 저장 effect 를 다시 돌리는 신호
   const isLoaded = useRef(false); // Drive에서 데이터를 불러온 뒤에만 자동 저장
   const loadGen = useRef(0); // 불러오기 요청 세대 (오래된 응답 무효화용)
   const transactionsRef = useRef(transactions); // 최신 거래 목록 (비동기 콜백에서 참조)
@@ -37,6 +39,7 @@ export default function App() {
     isLoaded.current = false;
     setSyncState('saving');
     setLoadFailed(false);
+    setExpired(false);
     try {
       const data = await loadTransactions();
       if (gen !== loadGen.current) return; // 로그아웃/재요청으로 무효화된 응답은 무시
@@ -90,9 +93,35 @@ export default function App() {
     setAuthState('idle');
     setSyncState('idle');
     setLoadFailed(false);
+    setExpired(false);
     isLoaded.current = false;
     guestPending.current = false;
     setTransactions(loadGuestTransactions()); // 이전 계정 데이터 제거, 게스트 데이터로 복원
+  };
+
+  // 다시 시도: 토큰이 만료돼 있으면 클릭 핸들러 안에서 먼저 로그인 팝업을 연다
+  const handleRetry = async () => {
+    if (!isSignedIn()) {
+      try {
+        await signIn();
+      } catch {
+        return;
+      }
+    }
+    await loadFromDrive();
+  };
+
+  // 로그인 만료 후 다시 연결: 거래는 자동 저장 effect 를 다시 돌려 저장하고, 예산·반복은 저장 오류 상태면 재시도
+  const handleReconnect = async () => {
+    try {
+      await signIn();
+    } catch {
+      return;
+    }
+    setExpired(false);
+    setResaveTick((n) => n + 1);
+    budgetApi.retrySave();
+    recurringApi.retrySave();
   };
 
   // 게스트 저장: 비로그인이거나 Drive 불러오기 실패 상태일 때만 localStorage에 저장
@@ -106,7 +135,12 @@ export default function App() {
 
   // 거래 변경 시 자동 저장
   useEffect(() => {
-    if (!isLoaded.current || !isSignedIn()) return;
+    if (!isLoaded.current) return;
+    if (!isSignedIn()) {
+      setExpired(true);
+      setSyncState('error');
+      return;
+    }
 
     setSyncState('saving');
     const timer = setTimeout(async () => {
@@ -124,12 +158,15 @@ export default function App() {
         setSavedSeq((n) => n + 1);
       } catch {
         if (gen !== loadGen.current) return;
+        if (!isSignedIn()) {
+          setExpired(true);
+        }
         setSyncState('error');
       }
     }, 800); // 연속 입력 시 디바운스
 
     return () => clearTimeout(timer);
-  }, [transactions]);
+  }, [transactions, resaveTick]);
 
   const budgetApi = useBudgets(authState);
   const recurringApi = useRecurring(authState);
@@ -193,7 +230,7 @@ export default function App() {
   }, [authState, authBooted, syncState, savedSeq, loadFailed, rulesReady, rules, markGenerated]);
 
   const handleAdd = (data) => {
-    setTransactions((prev) => [...prev, { id: Date.now(), ...data }]);
+    setTransactions((prev) => [...prev, { id: prev.reduce((m, t) => Math.max(m, t.id + 1), Date.now()), ...data }]);
   };
 
   // 같은 id를 유지한 채 필드만 교체 (Drive/게스트 병합이 id 기준이므로)
@@ -249,7 +286,9 @@ export default function App() {
             authState={authState}
             syncState={syncState}
             loadFailed={loadFailed}
-            onRetry={loadFromDrive}
+            expired={expired}
+            onRetry={handleRetry}
+            onReconnect={handleReconnect}
             onSignIn={handleSignIn}
             onSignOut={handleSignOut}
           />
@@ -308,18 +347,23 @@ export default function App() {
   );
 }
 
-function AuthButton({ authState, syncState, loadFailed, onRetry, onSignIn, onSignOut }) {
+function AuthButton({ authState, syncState, loadFailed, expired, onRetry, onReconnect, onSignIn, onSignOut }) {
   if (authState === 'signed-in') {
     return (
       <div className="auth-area">
         <span className={`sync-status ${syncState}`}>
           {syncState === 'saving' && '저장 중...'}
           {syncState === 'saved' && '✓ 저장됨'}
-          {syncState === 'error' && (loadFailed ? '⚠ 불러오기 실패' : '⚠ 저장 실패')}
+          {syncState === 'error' && (expired ? '⚠ 로그인 만료' : loadFailed ? '⚠ 불러오기 실패' : '⚠ 저장 실패')}
         </span>
         {loadFailed && (
           <button className="btn-auth signin" onClick={onRetry}>
             다시 시도
+          </button>
+        )}
+        {expired && (
+          <button className="btn-auth signin" onClick={onReconnect}>
+            다시 연결
           </button>
         )}
         <button className="btn-auth signout" onClick={onSignOut}>
