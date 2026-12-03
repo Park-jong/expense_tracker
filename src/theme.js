@@ -31,7 +31,7 @@ export function saveTheme(theme) {
 }
 
 // 테마별 배경색(App.css 의 --bg 와 동일). theme-color 메타에 사용
-export const THEME_COLORS = { light: '#f0f2f5', dark: '#12141c' };
+export const THEME_COLORS = { light: '#e9ede6', dark: '#121815' };
 
 // theme-color 메타 갱신: light/dark 직접 선택 시 모든 theme-color 메타를 그 배경색으로,
 // system 이면 media 에 맞는 원래 값으로 되돌린다

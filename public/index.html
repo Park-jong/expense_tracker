@@ -1,12 +1,15 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="%PUBLIC_URL%/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f0f2f5" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#12141c" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e9ede6" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121815" />
     <meta name="color-scheme" content="light dark" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
     <script>
       // 깜빡임 방지: React 마운트 전에 저장된 테마를 적용 (접근 실패는 무시)
       try {
@@ -16,14 +19,14 @@
           // 시스템과 다른 테마를 직접 고른 경우 theme-color 도 선택한 테마 배경으로 맞춘다
           var m = document.querySelectorAll('meta[name="theme-color"]');
           for (var i = 0; i < m.length; i++) {
-            m[i].setAttribute('content', t === 'dark' ? '#12141c' : '#f0f2f5');
+            m[i].setAttribute('content', t === 'dark' ? '#121815' : '#e9ede6');
           }
         }
       } catch (e) {}
     </script>
     <meta
       name="description"
-      content="Web site created using create-react-app"
+      content="수입과 지출을 기록하는 가계부"
     />
     <link rel="apple-touch-icon" href="%PUBLIC_URL%/logo192.png" />
     <!--
@@ -40,7 +43,7 @@
       work correctly both with client-side routing and a non-root public URL.
       Learn how to configure a non-root public URL by running `npm run build`.
     -->
-    <title>React App</title>
+    <title>가계부</title>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>

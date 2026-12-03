@@ -101,8 +101,8 @@ describe('theme-color 메타', () => {
   let dark;
   beforeEach(() => {
     document.head.innerHTML =
-      '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f0f2f5">' +
-      '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#12141c">';
+      '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#e9ede6">' +
+      '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121815">';
     [light, dark] = document.head.querySelectorAll('meta[name="theme-color"]');
   });
   afterEach(() => {
@@ -121,8 +121,8 @@ describe('theme-color 메타', () => {
   test('시스템으로 돌아가면 media 별 원래 값으로 복원된다', () => {
     applyTheme('dark');
     applyTheme('system');
-    expect(light.content).toBe('#f0f2f5');
-    expect(dark.content).toBe('#12141c');
+    expect(light.content).toBe('#e9ede6');
+    expect(dark.content).toBe('#121815');
   });
 
   test('THEME_COLORS 는 App.css 의 --bg 와 같다', () => {

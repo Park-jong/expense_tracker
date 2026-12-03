@@ -211,7 +211,7 @@ export default function ListPage({ transactions, onAdd, onEdit, onDelete, onRest
       <BudgetAlerts transactions={transactions} month={filterMonth} budgetApi={budgetApi} />
 
       <div className="add-area">
-        <button className="btn-add" onClick={handleToggleForm}>
+        <button className="btn-add" onClick={handleToggleForm} aria-expanded={showForm}>
           {showForm ? '취소' : '+ 거래 추가'}
         </button>
         <button type="button" className="btn-transfer" onClick={handleExport} disabled={transactions.length === 0}>
